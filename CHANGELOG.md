@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.4.9
+
+- Repeat speed now uses the Windows keyboard repeat settings instead of injecting synthetic key presses.
+- Removed the global repeat suppression that caused doubled characters, lost keystrokes and stuck keys after lock, UAC or session changes.
+- Original system repeat values are restored on exit and after an unclean shutdown.
+- Layout indicator no longer polls UI Automation 20 times per second; it reacts to events, coalesces updates and shortens the cross-process walk, so typing stays responsive.
+
 ## 1.4.5
 
 - Restored 8 ms high-priority tracking so borders stay attached during window moves and resizes.

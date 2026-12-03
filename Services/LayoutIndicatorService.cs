@@ -20,6 +20,7 @@ internal sealed class LayoutIndicatorService : IDisposable
     private readonly nint[] _hooks = new nint[4];
     private LayoutIndicatorSettings _settings;
     private int _refreshing;
+    private int _refreshPending;
     private int _renderQueued;
     private PendingUpdate? _pendingUpdate;
     private bool _disposed;
@@ -40,16 +41,17 @@ internal sealed class LayoutIndicatorService : IDisposable
             NativeMethods.EventSystemMoveSizeEnd, 0, _eventCallback, 0, 0, flags);
 
         _moveTimer = new System.Threading.Timer(_ => QueueRefresh(), null, Timeout.Infinite, Timeout.Infinite);
-        // UI Automation calls into the target process. Polling terminal controls at 60 Hz
-        // can starve PowerShell's accessibility provider and make both apps feel delayed.
-        _refreshTimer = new System.Threading.Timer(_ => Refresh(), null, 0, 50);
+        // UI Automation calls into the target process. Polling it constantly starves the
+        // accessibility provider of the focused app and makes typing feel delayed, so only
+        // react to events, coalesced into one refresh.
+        _refreshTimer = new System.Threading.Timer(_ => Refresh(), null, Timeout.Infinite, Timeout.Infinite);
     }
 
     public void Apply(BorderSettings settings)
     {
         _settings = EffectiveSettings(settings);
         if (!_settings.Enabled) _overlay.HideImmediately();
-        else QueueRefresh();
+        else ScheduleRefresh();
     }
 
     private static LayoutIndicatorSettings EffectiveSettings(BorderSettings settings)
@@ -73,7 +75,21 @@ internal sealed class LayoutIndicatorService : IDisposable
         if (eventType == NativeMethods.EventObjectLocationChange && objectId != NativeMethods.ObjidCaret &&
             hWnd != NativeMethods.GetForegroundWindow())
             return;
-        QueueRefresh();
+        ScheduleRefresh();
+    }
+
+    private void ScheduleRefresh()
+    {
+        if (_disposed) return;
+        if (Interlocked.Exchange(ref _refreshPending, 1) != 0) return;
+        _refreshTimer.Change(GetRefreshDelay(), Timeout.Infinite);
+    }
+
+    private static int GetRefreshDelay()
+    {
+        nint foreground = NativeMethods.GetForegroundWindow();
+        NativeMethods.GetWindowThreadProcessId(foreground, out uint processId);
+        return IsWebApplication(processId) ? 220 : 45;
     }
 
     private void QueueRefresh()
@@ -83,6 +99,7 @@ internal sealed class LayoutIndicatorService : IDisposable
 
     private void Refresh()
     {
+        Interlocked.Exchange(ref _refreshPending, 0);
         if (_disposed || Interlocked.Exchange(ref _refreshing, 1) != 0) return;
         try
         {
@@ -256,11 +273,18 @@ internal sealed class LayoutIndicatorService : IDisposable
             }
 
             AutomationElement? textElement = focused;
-            for (int depth = 0; depth < 8 && textElement is not null; depth++)
+            // Keep the cross-process walk short: every extra level is another UIA round trip
+            // while the user is typing.
+            for (int depth = 0; depth < 3 && textElement is not null; depth++)
             {
                 if (textElement.TryGetCurrentPattern(TextPattern.Pattern, out object patternObject) &&
                     TryGetTextCaret((TextPattern)patternObject, out caretRect))
                     return true;
+                if (depth == 0 &&
+                    textElement.Current.ControlType != ControlType.Edit &&
+                    textElement.Current.ControlType != ControlType.Document &&
+                    textElement.Current.ControlType != ControlType.Text)
+                    return false;
                 textElement = TreeWalker.RawViewWalker.GetParent(textElement);
             }
             return false;

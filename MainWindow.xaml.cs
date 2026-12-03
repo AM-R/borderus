@@ -806,10 +806,10 @@ public partial class MainWindow : Window
             SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
             _sliderApplyTimer.Stop();
             _saveTimer.Stop();
-            SettingsStore.Save(_settings);
             _borderService.Dispose();
             _layoutIndicatorService.Dispose();
             _keyboardService.Dispose();
+            SettingsStore.Save(_settings);
             _trayIcon.Visible = false;
             _trayIcon.Dispose();
             Close();

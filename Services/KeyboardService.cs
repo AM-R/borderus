@@ -8,38 +8,119 @@ namespace Borderus.Services;
 
 internal sealed class KeyboardService : IDisposable
 {
-    private const nuint SyntheticMarker = 0x424F5244;
     private readonly NativeMethods.LowLevelKeyboardProc _keyboardCallback;
     private readonly Dictionary<KeySound, SoundPlayer> _players = new();
     private readonly Dictionary<string, SoundPlayer> _filePlayers = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<int> _pressedKeys = new();
-    private readonly object _repeatLock = new();
     private readonly object _soundLock = new();
-    private CancellationTokenSource? _repeatCancellation;
     private KeyboardSettings _settings;
+    private BorderSettings? _owner;
     private nint _hook;
-    private int _heldKey;
     private int _soundQueued;
+    private int _systemSpeed;
+    private int _systemDelayLevel;
+    private int _appliedSpeed = -1;
+    private int _appliedDelayLevel = -1;
+    private bool _systemRepeatApplied;
     private volatile bool _enabled;
     private volatile bool _disposed;
 
     public KeyboardService(BorderSettings settings)
     {
+        _owner = settings;
         _settings = settings.Keyboard.Copy();
         _enabled = settings.Enabled;
+        if (settings.Keyboard.SystemRepeatDirty)
+        {
+            _systemDelayLevel = Math.Clamp(settings.Keyboard.OriginalKeyboardDelay, 0, 3);
+            _systemSpeed = Math.Clamp(settings.Keyboard.OriginalKeyboardSpeed, 0, 31);
+            // A previous run may have exited before putting the user's own values back.
+            NativeMethods.SetKeyboardDelayLevel(_systemDelayLevel);
+            NativeMethods.SetKeyboardSpeed(_systemSpeed);
+        }
+        else
+        {
+            _systemDelayLevel = NativeMethods.GetKeyboardDelayLevel();
+            _systemSpeed = NativeMethods.GetKeyboardSpeed();
+        }
+        settings.Keyboard.OriginalKeyboardDelay = _systemDelayLevel;
+        settings.Keyboard.OriginalKeyboardSpeed = _systemSpeed;
+        settings.Keyboard.SystemRepeatDirty = false;
         _keyboardCallback = OnKeyboardEvent;
         _hook = NativeMethods.SetWindowsHookEx(NativeMethods.WhKeyboardLl, _keyboardCallback, 0, 0);
+        ApplySystemRepeat(settings, _settings, _enabled && _settings.RepeatEnabled);
     }
 
     public void Apply(BorderSettings settings)
     {
+        _owner = settings;
         KeyboardSettings keyboard = settings.Keyboard.Copy();
         Volatile.Write(ref _settings, keyboard);
         _enabled = settings.Enabled;
-        if (keyboard.RepeatEnabled && _enabled) return;
-        Interlocked.Exchange(ref _heldKey, 0);
-        lock (_pressedKeys) _pressedKeys.Clear();
-        StopRepeat();
+        if (!_enabled) lock (_pressedKeys) _pressedKeys.Clear();
+        ApplySystemRepeat(settings, keyboard, _enabled && keyboard.RepeatEnabled);
+    }
+
+    private void ApplySystemRepeat(BorderSettings owner, KeyboardSettings keyboard, bool repeatEnabled)
+    {
+        if (repeatEnabled)
+        {
+            int delayLevel = MapDelayLevel(keyboard.RepeatDelayMs);
+            int speed = MapSpeedLevel(keyboard.RepeatIntervalMs);
+            if (delayLevel != _appliedDelayLevel)
+            {
+                NativeMethods.SetKeyboardDelayLevel(delayLevel);
+                _appliedDelayLevel = delayLevel;
+            }
+            if (speed != _appliedSpeed)
+            {
+                NativeMethods.SetKeyboardSpeed(speed);
+                _appliedSpeed = speed;
+            }
+            _systemRepeatApplied = true;
+            owner.Keyboard.SystemRepeatDirty = true;
+        }
+        else if (_systemRepeatApplied || owner.Keyboard.SystemRepeatDirty)
+        {
+            NativeMethods.SetKeyboardDelayLevel(_systemDelayLevel);
+            NativeMethods.SetKeyboardSpeed(_systemSpeed);
+            _appliedDelayLevel = -1;
+            _appliedSpeed = -1;
+            _systemRepeatApplied = false;
+            owner.Keyboard.SystemRepeatDirty = false;
+        }
+    }
+
+    private static int MapDelayLevel(int delayMs)
+    {
+        int target = Math.Clamp(delayMs, 50, 2000);
+        int bestLevel = 1;
+        int bestDelta = int.MaxValue;
+        for (int level = 0; level <= 3; level++)
+        {
+            int delta = Math.Abs(250 * (level + 1) - target);
+            if (delta >= bestDelta) continue;
+            bestDelta = delta;
+            bestLevel = level;
+        }
+        return bestLevel;
+    }
+
+    private static int MapSpeedLevel(int intervalMs)
+    {
+        double target = 1000d / Math.Clamp(intervalMs, 5, 2000);
+        int bestLevel = 31;
+        double bestDelta = double.MaxValue;
+        for (int level = 0; level <= 31; level++)
+        {
+            // Windows repeats roughly 2.5 to 30 characters per second across the 32 steps.
+            double rate = 2.5 + level * 27.5 / 31;
+            double delta = Math.Abs(rate - target);
+            if (delta >= bestDelta) continue;
+            bestDelta = delta;
+            bestLevel = level;
+        }
+        return bestLevel;
     }
 
     public void Preview(KeySound sound, string? customFile = null)
@@ -55,9 +136,6 @@ internal sealed class KeyboardService : IDisposable
     {
         if (_disposed || !_enabled || code < 0) return NativeMethods.CallNextHookEx(_hook, code, message, data);
         NativeMethods.LowLevelKeyboardInput input = Marshal.PtrToStructure<NativeMethods.LowLevelKeyboardInput>(data);
-        if (input.ExtraInfo == SyntheticMarker)
-            return NativeMethods.CallNextHookEx(_hook, code, message, data);
-
         int key = (int)input.VirtualKey;
         bool keyDown = message == NativeMethods.WmKeyDown || message == NativeMethods.WmSysKeyDown;
         bool keyUp = message == NativeMethods.WmKeyUp || message == NativeMethods.WmSysKeyUp;
@@ -70,66 +148,9 @@ internal sealed class KeyboardService : IDisposable
             if (firstKeyDown) TrackStandaloneConsoleLayoutSwitch(key);
         }
 
-        if (settings.RepeatEnabled && IsRepeatableKey(key) && keyDown && !IsSystemShortcut())
-        {
-            if (Interlocked.CompareExchange(ref _heldKey, key, 0) == 0)
-            {
-                if (IsCharacterKey(key)) QueueCurrentLayoutSound();
-                StartRepeat(key);
-            }
-            // Suppress Windows' own repeats. The first physical key-down still reaches the target.
-            else if (Volatile.Read(ref _heldKey) == key)
-                return 1;
-        }
-        else if (settings.RepeatEnabled && keyUp && Interlocked.CompareExchange(ref _heldKey, 0, key) == key)
-            StopRepeat();
-        else if (!settings.RepeatEnabled && firstKeyDown && IsCharacterKey(key))
-            QueueCurrentLayoutSound();
+        if (firstKeyDown && settings.SoundEnabled && IsCharacterKey(key)) QueueCurrentLayoutSound();
         return NativeMethods.CallNextHookEx(_hook, code, message, data);
     }
-
-    private void StartRepeat(int key)
-    {
-        StopRepeat();
-        var cancellation = new CancellationTokenSource();
-        CancellationToken token = cancellation.Token;
-        KeyboardSettings settings = Volatile.Read(ref _settings);
-        lock (_repeatLock) _repeatCancellation = cancellation;
-        _ = Task.Run(async () =>
-        {
-            try
-            {
-                await Task.Delay(GetRepeatDelay(key, settings), token);
-                while (!token.IsCancellationRequested && Volatile.Read(ref _heldKey) == key)
-                {
-                    token.ThrowIfCancellationRequested();
-                    NativeMethods.keybd_event((byte)key, 0, 0, SyntheticMarker);
-                    NativeMethods.keybd_event((byte)key, 0, NativeMethods.KeyeventfKeyup, SyntheticMarker);
-                    if (IsCharacterKey(key)) QueueCurrentLayoutSound();
-                    await Task.Delay(GetRepeatInterval(key, settings), token);
-                }
-            }
-            catch (OperationCanceledException) { }
-            finally { cancellation.Dispose(); }
-        });
-    }
-
-    private void StopRepeat()
-    {
-        CancellationTokenSource? cancellation;
-        lock (_repeatLock)
-        {
-            cancellation = _repeatCancellation;
-            _repeatCancellation = null;
-        }
-        cancellation?.Cancel();
-    }
-
-    private static int GetRepeatDelay(int key, KeyboardSettings settings) => Math.Clamp(IsCharacterKey(key)
-        ? settings.RepeatDelayMs : settings.NonCharacterRepeatDelayMs, 10, 1000);
-
-    private static int GetRepeatInterval(int key, KeyboardSettings settings) => Math.Clamp(IsCharacterKey(key)
-        ? settings.RepeatIntervalMs : settings.NonCharacterRepeatIntervalMs, 5, 250);
 
     private void QueueCurrentLayoutSound()
     {
@@ -205,9 +226,6 @@ internal sealed class KeyboardService : IDisposable
     private static bool IsCharacterKey(int key) =>
         key is >= 0x30 and <= 0x5A or >= 0x60 and <= 0x6F or >= 0xBA and <= 0xE2 || key == 0x20;
 
-    private static bool IsRepeatableKey(int key) => IsCharacterKey(key) ||
-        key is 0x08 or 0x21 or 0x22 or 0x23 or 0x24 or 0x25 or 0x26 or 0x27 or 0x28 or 0x2E;
-
     private void TrackStandaloneConsoleLayoutSwitch(int key)
     {
         bool shift = IsTrackedPressed(0x10, 0xA0, 0xA1);
@@ -229,11 +247,6 @@ internal sealed class KeyboardService : IDisposable
 
     private static bool IsKey(int key, int generic, int left, int right) =>
         key == generic || key == left || key == right;
-
-    private static bool IsSystemShortcut() =>
-        IsPressed(0x11) || IsPressed(0x12) || IsPressed(0x5B) || IsPressed(0x5C);
-
-    private static bool IsPressed(int key) => (NativeMethods.GetAsyncKeyState(key) & 0x8000) != 0;
 
     private static byte[] CreateWave(KeySound sound)
     {
@@ -264,7 +277,13 @@ internal sealed class KeyboardService : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
-        StopRepeat();
+        if (_systemRepeatApplied)
+        {
+            NativeMethods.SetKeyboardDelayLevel(_systemDelayLevel);
+            NativeMethods.SetKeyboardSpeed(_systemSpeed);
+            _systemRepeatApplied = false;
+        }
+        if (_owner is not null) _owner.Keyboard.SystemRepeatDirty = false;
         if (_hook != 0) NativeMethods.UnhookWindowsHookEx(_hook);
         lock (_soundLock)
         {

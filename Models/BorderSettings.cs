@@ -22,6 +22,9 @@ public sealed class KeyboardSettings
     public int RepeatIntervalMs { get; set; } = 20;
     public int NonCharacterRepeatDelayMs { get; set; } = 200;
     public int NonCharacterRepeatIntervalMs { get; set; } = 20;
+    public int OriginalKeyboardDelay { get; set; } = -1;
+    public int OriginalKeyboardSpeed { get; set; } = -1;
+    public bool SystemRepeatDirty { get; set; }
     public KeySound RussianSound { get; set; }
     public KeySound EnglishSound { get; set; }
     public string RussianSoundFile { get; set; } = string.Empty;
@@ -35,6 +38,9 @@ public sealed class KeyboardSettings
         RepeatIntervalMs = RepeatIntervalMs,
         NonCharacterRepeatDelayMs = NonCharacterRepeatDelayMs,
         NonCharacterRepeatIntervalMs = NonCharacterRepeatIntervalMs,
+        OriginalKeyboardDelay = OriginalKeyboardDelay,
+        OriginalKeyboardSpeed = OriginalKeyboardSpeed,
+        SystemRepeatDirty = SystemRepeatDirty,
         RussianSound = RussianSound,
         EnglishSound = EnglishSound,
         RussianSoundFile = RussianSoundFile,

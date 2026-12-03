@@ -44,7 +44,8 @@ internal static class NativeMethods
     internal const int WmSysKeyDown = 0x0104;
     internal const int WmKeyUp = 0x0101;
     internal const int WmSysKeyUp = 0x0105;
-    internal const uint KeyeventfKeyup = 0x0002;
+    internal const uint SpiGetKeyboardSpeed = 0x000A;
+    internal const uint SpiSetKeyboardSpeed = 0x000B;
     internal const uint SpiGetKeyboardDelay = 0x0016;
     internal const uint SpiSetKeyboardDelay = 0x0017;
     internal const uint SpifUpdateIniFile = 0x0001;
@@ -66,9 +67,6 @@ internal static class NativeMethods
     internal delegate nint LowLevelKeyboardProc(int code, nint message, nint data);
 
     [DllImport("user32.dll")]
-    internal static extern void keybd_event(byte virtualKey, byte scanCode, uint flags, nuint extraInfo);
-
-    [DllImport("user32.dll")]
     internal static extern short GetAsyncKeyState(int virtualKey);
 
     [DllImport("user32.dll")]
@@ -84,6 +82,30 @@ internal static class NativeMethods
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool SystemParametersInfo(uint action, uint parameter, ref int value, uint flags);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool SystemParametersInfo(uint action, uint parameter, nint value, uint flags);
+
+    internal static int GetKeyboardSpeed()
+    {
+        int speed = 0;
+        return SystemParametersInfo(SpiGetKeyboardSpeed, 0, ref speed, 0) ? speed : 31;
+    }
+
+    internal static int GetKeyboardDelayLevel()
+    {
+        int delay = 0;
+        return SystemParametersInfo(SpiGetKeyboardDelay, 0, ref delay, 0) ? delay : 1;
+    }
+
+    internal static void SetKeyboardSpeed(int speed) =>
+        SystemParametersInfo(SpiSetKeyboardSpeed, (uint)Math.Clamp(speed, 0, 31), 0,
+            SpifUpdateIniFile | SpifSendChange);
+
+    internal static void SetKeyboardDelayLevel(int level) =>
+        SystemParametersInfo(SpiSetKeyboardDelay, (uint)Math.Clamp(level, 0, 3), 0,
+            SpifUpdateIniFile | SpifSendChange);
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
