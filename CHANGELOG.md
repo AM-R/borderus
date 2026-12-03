@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.0
+
+- Added an Exceptions tab where process names can be added and removed.
+- Borders, the layout flag and key sounds are skipped while a window of an excluded program is active.
+- Exclusions can be disabled with one switch without losing the list.
+- Running processes can be picked directly from a drop-down instead of typing names.
+
 ## 1.4.9
 
 - Repeat speed now uses the Windows keyboard repeat settings instead of injecting synthetic key presses.

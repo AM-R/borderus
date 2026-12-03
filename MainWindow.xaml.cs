@@ -263,6 +263,8 @@ public partial class MainWindow : Window
         NonCharacterRepeatRateSlider.Value = Math.Clamp(_settings.Keyboard.NonCharacterRepeatIntervalMs, 5, 250);
         SelectByTag(RussianSoundCombo, _settings.Keyboard.RussianSound.ToString());
         SelectByTag(EnglishSoundCombo, _settings.Keyboard.EnglishSound.ToString());
+        ExceptionsEnabledCheckBox.IsChecked = _settings.ExceptionsEnabled;
+        ExceptionList.ItemsSource = _settings.ExcludedProcesses;
         ProfileCombo.SelectedIndex = 0;
         LoadProfileControls();
     }
@@ -494,6 +496,7 @@ public partial class MainWindow : Window
         _settings.Keyboard.NonCharacterRepeatIntervalMs = (int)NonCharacterRepeatRateSlider.Value;
         _settings.Keyboard.RussianSound = ReadTag(RussianSoundCombo, KeySound.None);
         _settings.Keyboard.EnglishSound = ReadTag(EnglishSoundCombo, KeySound.None);
+        _settings.ExceptionsEnabled = ExceptionsEnabledCheckBox.IsChecked == true;
         if (_enabledMenuItem is not null) _enabledMenuItem.Checked = _settings.Enabled;
         if (_bordersMenuItem is not null)
         {
@@ -796,6 +799,62 @@ public partial class MainWindow : Window
             return;
         }
         base.OnClosing(e);
+    }
+
+    private void ExceptionProcessKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key != System.Windows.Input.Key.Enter) return;
+        AddExceptionProcess(sender, e);
+        e.Handled = true;
+    }
+
+    private void AddExceptionProcess(object sender, RoutedEventArgs e)
+    {
+        string name = ProcessExclusions.Normalize(ExceptionProcessBox.Text);
+        if (name.Length > 0 && !_settings.ExcludedProcesses.Contains(name, StringComparer.OrdinalIgnoreCase))
+        {
+            _settings.ExcludedProcesses.Add(name);
+            ExceptionList.Items.Refresh();
+            ApplySettings();
+        }
+        ExceptionProcessBox.Text = string.Empty;
+    }
+
+    private void RemoveExceptionProcess(object sender, RoutedEventArgs e)
+    {
+        if (ExceptionList.SelectedItem is not string name) return;
+        int removed = _settings.ExcludedProcesses.RemoveAll(p =>
+            string.Equals(p, name, StringComparison.OrdinalIgnoreCase));
+        if (removed == 0) return;
+        ExceptionList.Items.Refresh();
+        ApplySettings();
+    }
+
+    private void RunningProcessesOpened(object sender, EventArgs e)
+    {
+        object? current = RunningProcessCombo.SelectedItem;
+        var names = new List<string>();
+        foreach (Process process in Process.GetProcesses())
+        {
+            try { names.Add(process.ProcessName.ToLowerInvariant()); }
+            catch (InvalidOperationException) { }
+            catch (System.ComponentModel.Win32Exception) { }
+            finally { process.Dispose(); }
+        }
+        RunningProcessCombo.ItemsSource = names
+            .Where(name => name.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(name => name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        RunningProcessCombo.SelectedItem = current;
+    }
+
+    private void RunningProcessSelected(object sender, SelectionChangedEventArgs e)
+    {
+        if (RunningProcessCombo.SelectedItem is not string name) return;
+        ExceptionProcessBox.Text = name;
+        AddExceptionProcess(sender, e);
+        RunningProcessCombo.SelectedIndex = -1;
     }
 
     private void ExitApplication()

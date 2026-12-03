@@ -21,6 +21,7 @@ internal sealed class WindowBorderService : IDisposable
     private readonly uint _ownProcessId = (uint)Environment.ProcessId;
     private readonly nint[] _eventHooks = new nint[4];
     private BorderSettings _settings;
+    private HashSet<string> _excluded = new(StringComparer.OrdinalIgnoreCase);
     private nint _foregroundWindow;
     private nint _movingWindow;
     private double _activeDashOffset;
@@ -33,6 +34,7 @@ internal sealed class WindowBorderService : IDisposable
         _dispatcher = dispatcher;
         _pool = new OverlayPool();
         _settings = settings.Copy();
+        _excluded = ProcessExclusions.Build(settings.ExcludedProcesses, settings.ExceptionsEnabled);
         _foregroundWindow = NativeMethods.GetForegroundWindow();
         _eventCallback = OnWinEvent;
         uint flags = NativeMethods.WineventOutOfContext;
@@ -61,13 +63,16 @@ internal sealed class WindowBorderService : IDisposable
     {
         bool wasEnabled = BordersAreEnabled;
         bool fullscreenVisibilityChanged = _settings.ShowInFullscreen != settings.ShowInFullscreen;
+        HashSet<string> excluded = ProcessExclusions.Build(settings.ExcludedProcesses, settings.ExceptionsEnabled);
+        bool exclusionsChanged = !_excluded.SetEquals(excluded);
+        _excluded = excluded;
         _settings = settings.Copy();
         if (!BordersAreEnabled)
         {
             HideAll();
             return;
         }
-        if (!wasEnabled || fullscreenVisibilityChanged)
+        if (!wasEnabled || fullscreenVisibilityChanged || exclusionsChanged)
         {
             ReconcileWindows();
             if (!wasEnabled) return;
@@ -254,6 +259,7 @@ internal sealed class WindowBorderService : IDisposable
         if (!_settings.ShowInFullscreen && NativeMethods.IsFullscreenWindow(hWnd)) return false;
         NativeMethods.GetWindowThreadProcessId(hWnd, out uint processId);
         if (processId == 0) return false;
+        if (ProcessExclusions.IsExcluded(processId, _excluded)) return false;
         long extendedStyle = NativeMethods.GetWindowLongPtr(hWnd, NativeMethods.GwlExStyle).ToInt64();
         if ((extendedStyle & NativeMethods.WsExToolWindow) != 0) return false;
         return NativeMethods.GetWindowTextLength(hWnd) > 0;

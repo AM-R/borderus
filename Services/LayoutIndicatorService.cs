@@ -19,6 +19,7 @@ internal sealed class LayoutIndicatorService : IDisposable
     private readonly NativeMethods.WinEventProc _eventCallback;
     private readonly nint[] _hooks = new nint[4];
     private LayoutIndicatorSettings _settings;
+    private HashSet<string> _excluded = new(StringComparer.OrdinalIgnoreCase);
     private int _refreshing;
     private int _refreshPending;
     private int _renderQueued;
@@ -29,6 +30,7 @@ internal sealed class LayoutIndicatorService : IDisposable
     {
         _dispatcher = dispatcher;
         _settings = EffectiveSettings(settings);
+        _excluded = ProcessExclusions.Build(settings.ExcludedProcesses, settings.ExceptionsEnabled);
         _eventCallback = OnWinEvent;
         uint flags = NativeMethods.WineventOutOfContext | NativeMethods.WineventSkipOwnProcess;
         _hooks[0] = NativeMethods.SetWinEventHook(NativeMethods.EventObjectFocus,
@@ -50,6 +52,7 @@ internal sealed class LayoutIndicatorService : IDisposable
     public void Apply(BorderSettings settings)
     {
         _settings = EffectiveSettings(settings);
+        _excluded = ProcessExclusions.Build(settings.ExcludedProcesses, settings.ExceptionsEnabled);
         if (!_settings.Enabled) _overlay.HideImmediately();
         else ScheduleRefresh();
     }
@@ -112,6 +115,11 @@ internal sealed class LayoutIndicatorService : IDisposable
 
             nint foreground = NativeMethods.GetForegroundWindow();
             uint threadId = NativeMethods.GetWindowThreadProcessId(foreground, out uint processId);
+            if (ProcessExclusions.IsExcluded(processId, _excluded))
+            {
+                QueueHide();
+                return;
+            }
             var info = new NativeMethods.GuiThreadInfo { Size = Marshal.SizeOf<NativeMethods.GuiThreadInfo>() };
             if (threadId == 0)
             {

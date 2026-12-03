@@ -15,6 +15,7 @@ internal sealed class KeyboardService : IDisposable
     private readonly object _soundLock = new();
     private KeyboardSettings _settings;
     private BorderSettings? _owner;
+    private HashSet<string> _excluded = new(StringComparer.OrdinalIgnoreCase);
     private nint _hook;
     private int _soundQueued;
     private int _systemSpeed;
@@ -30,6 +31,7 @@ internal sealed class KeyboardService : IDisposable
         _owner = settings;
         _settings = settings.Keyboard.Copy();
         _enabled = settings.Enabled;
+        _excluded = ProcessExclusions.Build(settings.ExcludedProcesses, settings.ExceptionsEnabled);
         if (settings.Keyboard.SystemRepeatDirty)
         {
             _systemDelayLevel = Math.Clamp(settings.Keyboard.OriginalKeyboardDelay, 0, 3);
@@ -54,6 +56,7 @@ internal sealed class KeyboardService : IDisposable
     public void Apply(BorderSettings settings)
     {
         _owner = settings;
+        _excluded = ProcessExclusions.Build(settings.ExcludedProcesses, settings.ExceptionsEnabled);
         KeyboardSettings keyboard = settings.Keyboard.Copy();
         Volatile.Write(ref _settings, keyboard);
         _enabled = settings.Enabled;
@@ -155,6 +158,12 @@ internal sealed class KeyboardService : IDisposable
     private void QueueCurrentLayoutSound()
     {
         if (!_enabled || !Volatile.Read(ref _settings).SoundEnabled || Interlocked.Exchange(ref _soundQueued, 1) != 0) return;
+        nint foreground = NativeMethods.GetForegroundWindow();
+        if (ProcessExclusions.IsWindowExcluded(foreground, _excluded))
+        {
+            Interlocked.Exchange(ref _soundQueued, 0);
+            return;
+        }
         _ = Task.Run(() =>
         {
             try

@@ -80,6 +80,13 @@
   <system:String x:Key="RepeatRate">Скорость после начала повтора</system:String>
   <system:String x:Key="ResetRate">Сбросить: 25 мс</system:String>
   <system:String x:Key="TabSounds">Звуки</system:String>
+  <system:String x:Key="TabExceptions">Исключения</system:String>
+  <system:String x:Key="EnableExceptions">Включить исключения</system:String>
+  <system:String x:Key="ExceptionsTitle">Программы-исключения</system:String>
+  <system:String x:Key="ExceptionsDescription">Borderus не будет рисовать рамку, показывать флаг раскладки и озвучивать клавиши, когда активно окно одной из этих программ. Достаточно имени процесса, например notepad.</system:String>
+  <system:String x:Key="AddProcess">Добавить</system:String>
+  <system:String x:Key="RunningProcesses">Запущенные процессы</system:String>
+  <system:String x:Key="RemoveSelected">Удалить выбранное</system:String>
   <system:String x:Key="KeySounds">Звуки клавиш</system:String>
   <system:String x:Key="SoundDescription">Звук воспроизводится один раз при нажатии символа. Повторное нажатие перезапускает звук без наложения артефактов.</system:String>
   <system:String x:Key="RussianLayout">Русская раскладка</system:String>

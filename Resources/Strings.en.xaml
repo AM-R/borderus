@@ -80,6 +80,13 @@
   <system:String x:Key="RepeatRate">Speed after repeat starts</system:String>
   <system:String x:Key="ResetRate">Reset: 25 ms</system:String>
   <system:String x:Key="TabSounds">Sounds</system:String>
+  <system:String x:Key="TabExceptions">Exceptions</system:String>
+  <system:String x:Key="EnableExceptions">Enable exceptions</system:String>
+  <system:String x:Key="ExceptionsTitle">Excluded programs</system:String>
+  <system:String x:Key="ExceptionsDescription">Borderus will not draw a border, show the layout flag or play key sounds while a window of one of these programs is active. The process name is enough, for example notepad.</system:String>
+  <system:String x:Key="AddProcess">Add</system:String>
+  <system:String x:Key="RunningProcesses">Running processes</system:String>
+  <system:String x:Key="RemoveSelected">Remove selected</system:String>
   <system:String x:Key="KeySounds">Key sounds</system:String>
   <system:String x:Key="SoundDescription">A sound plays once when a character is pressed. Repeated presses restart it without overlapping artifacts.</system:String>
   <system:String x:Key="RussianLayout">Russian layout</system:String>
