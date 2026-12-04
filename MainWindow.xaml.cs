@@ -2,6 +2,7 @@
 using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
+using System.IO;
 using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
@@ -44,6 +45,11 @@ public partial class MainWindow : Window
     private bool _editingActive = true;
     private bool _sliderDragging;
     private bool _sliderChangesPending;
+    private readonly DispatcherTimer _exceptionSearchTimer;
+    private CancellationTokenSource? _exceptionScan;
+    private bool _exceptionUpdating;
+    private string? _skipExceptionSearch;
+    private static readonly SolidColorBrush ResolvedBrush = CreateResolvedBrush();
     private System.Windows.Point _previewDragStart;
     private double _previewOffsetX;
     private double _previewOffsetY;
@@ -69,6 +75,12 @@ public partial class MainWindow : Window
         {
             _sliderApplyTimer.Stop();
             if (!_loading && !_sliderDragging && _sliderChangesPending) ApplySettings();
+        };
+        _exceptionSearchTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
+        _exceptionSearchTimer.Tick += (_, _) =>
+        {
+            _exceptionSearchTimer.Stop();
+            RefreshExceptionSuggestions();
         };
         AddHandler(Thumb.DragStartedEvent, new DragStartedEventHandler(SliderDragStarted));
         AddHandler(Thumb.DragCompletedEvent, new DragCompletedEventHandler(SliderDragCompleted));
@@ -265,6 +277,7 @@ public partial class MainWindow : Window
         SelectByTag(EnglishSoundCombo, _settings.Keyboard.EnglishSound.ToString());
         ExceptionsEnabledCheckBox.IsChecked = _settings.ExceptionsEnabled;
         ExceptionList.ItemsSource = _settings.ExcludedProcesses;
+        UpdateExceptionAddState();
         ProfileCombo.SelectedIndex = 0;
         LoadProfileControls();
     }
@@ -801,23 +814,287 @@ public partial class MainWindow : Window
         base.OnClosing(e);
     }
 
+    private static SolidColorBrush CreateResolvedBrush()
+    {
+        var brush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(0x2E, 0xA0, 0x43));
+        brush.Freeze();
+        return brush;
+    }
+
+    private void ExceptionProcessTextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_loading) return;
+        if (_skipExceptionSearch is not null)
+        {
+            bool skipped = ExceptionProcessBox.Text == _skipExceptionSearch;
+            _skipExceptionSearch = null;
+            UpdateExceptionAddState();
+            if (skipped) return;
+        }
+        _exceptionSearchTimer.Stop();
+        _exceptionSearchTimer.Start();
+        UpdateExceptionAddState();
+    }
+
+    private void UpdateExceptionAddState()
+    {
+        string text = ExceptionProcessBox.Text;
+        bool empty = string.IsNullOrWhiteSpace(text);
+        AddExceptionButton.IsEnabled = !empty;
+        bool resolves = !empty && ProcessExclusions.Resolves(text);
+        AddExceptionIcon.Text = resolves ? "✔" : "?";
+        AddExceptionIcon.Foreground = resolves
+            ? ResolvedBrush
+            : (System.Windows.Media.Brush)(TryFindResource("SecondaryTextBrush")
+                ?? System.Windows.Media.Brushes.Gray);
+    }
+
+    private async void RefreshExceptionSuggestions()
+    {
+        string text = ExceptionProcessBox.Text.Trim();
+        if (text.Length == 0)
+        {
+            CloseExceptionPopup();
+            return;
+        }
+
+        var scan = new CancellationTokenSource();
+        _exceptionScan?.Cancel();
+        _exceptionScan?.Dispose();
+        _exceptionScan = scan;
+        CancellationToken token = scan.Token;
+
+        SuggestionScan result;
+        try
+        {
+            result = await Task.Run(() => BuildSuggestions(text, token), token);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        if (token.IsCancellationRequested || !ReferenceEquals(_exceptionScan, scan)) return;
+
+        var items = new List<ExceptionSuggestion>();
+        if (result.Running.Count > 0)
+        {
+            items.Add(ExceptionSuggestion.Section(LocalizationService.Text("RunningSection")));
+            items.AddRange(result.Running);
+        }
+        if (result.Disk.Count > 0)
+        {
+            items.Add(ExceptionSuggestion.Section(LocalizationService.Text("DiskSection")));
+            items.AddRange(result.Disk);
+        }
+
+        if (items.Count == 0)
+        {
+            CloseExceptionPopup();
+            return;
+        }
+
+        _exceptionUpdating = true;
+        ExceptionSuggestions.ItemsSource = items;
+        ExceptionSuggestions.SelectedIndex = -1;
+        _exceptionUpdating = false;
+        ExceptionPopup.IsOpen = true;
+    }
+
+    private static SuggestionScan BuildSuggestions(string text, CancellationToken token)
+    {
+        var running = new List<ExceptionSuggestion>();
+        var disk = new List<ExceptionSuggestion>();
+        bool pathLike = text.IndexOfAny(['\\', '/', ':']) >= 0;
+        string prefix = text.Replace('/', '\\').ToLowerInvariant();
+        string plain = text.ToLowerInvariant();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (Process process in Process.GetProcesses())
+        {
+            if (token.IsCancellationRequested) return new SuggestionScan(running, disk);
+            try
+            {
+                string name = process.ProcessName;
+                string path = string.Empty;
+                try { path = process.MainModule?.FileName ?? string.Empty; }
+                catch (System.ComponentModel.Win32Exception) { }
+                catch (InvalidOperationException) { }
+                string loweredPath = path.Replace('/', '\\').ToLowerInvariant();
+                bool match = pathLike
+                    ? loweredPath.Length > 0 && loweredPath.StartsWith(prefix, StringComparison.Ordinal)
+                    : name.Contains(text, StringComparison.OrdinalIgnoreCase);
+                if (match && seen.Add(loweredPath.Length > 0 ? loweredPath : name))
+                {
+                    running.Add(ExceptionSuggestion.Entry(name, path, path.Length > 0 ? path : name));
+                }
+            }
+            catch (InvalidOperationException) { }
+            catch (System.ComponentModel.Win32Exception) { }
+            finally { process.Dispose(); }
+        }
+
+        string candidate = text.Trim('"');
+        try { candidate = Environment.ExpandEnvironmentVariables(candidate); }
+        catch (ArgumentException) { }
+
+        if (File.Exists(candidate) &&
+            candidate.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+        {
+            disk.Add(ExceptionSuggestion.Entry(Path.GetFileName(candidate), candidate, candidate));
+        }
+        else if (Directory.Exists(candidate))
+        {
+            ScanFolder(candidate, 0, disk, token);
+        }
+
+        return new SuggestionScan(running, disk);
+    }
+
+    private static void ScanFolder(string folder, int depth, List<ExceptionSuggestion> output, CancellationToken token)
+    {
+        if (depth > 3 || output.Count >= 300 || token.IsCancellationRequested) return;
+        try
+        {
+            foreach (string file in Directory.EnumerateFiles(folder, "*.exe", SearchOption.TopDirectoryOnly))
+            {
+                if (token.IsCancellationRequested || output.Count >= 300) return;
+                output.Add(ExceptionSuggestion.Entry(Path.GetFileName(file), file, file));
+            }
+            if (depth >= 3) return;
+            foreach (string sub in Directory.EnumerateDirectories(folder))
+            {
+                if (token.IsCancellationRequested || output.Count >= 300) return;
+                ScanFolder(sub, depth + 1, output, token);
+            }
+        }
+        catch (UnauthorizedAccessException) { }
+        catch (IOException) { }
+    }
+
+    private void ExceptionSuggestionSelected(object sender, SelectionChangedEventArgs e)
+    {
+        if (_exceptionUpdating) return;
+        if (ExceptionSuggestions.SelectedItem is not ExceptionSuggestion { IsSection: false } item) return;
+        ApplyExceptionSuggestion(item);
+    }
+
+    private void ApplyExceptionSuggestion(ExceptionSuggestion item)
+    {
+        _skipExceptionSearch = item.Value;
+        ExceptionProcessBox.Text = item.Value;
+        ExceptionProcessBox.CaretIndex = ExceptionProcessBox.Text.Length;
+        CloseExceptionPopup();
+        UpdateExceptionAddState();
+        ExceptionProcessBox.Focus();
+    }
+
+    private void CloseExceptionPopup()
+    {
+        _exceptionSearchTimer.Stop();
+        _exceptionScan?.Cancel();
+        _exceptionUpdating = true;
+        ExceptionSuggestions.ItemsSource = null;
+        _exceptionUpdating = false;
+        ExceptionPopup.IsOpen = false;
+    }
+
     private void ExceptionProcessKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
+        if (ExceptionPopup.IsOpen)
+        {
+            if (e.Key == System.Windows.Input.Key.Down)
+            {
+                MoveExceptionSelection(1);
+                e.Handled = true;
+                return;
+            }
+            if (e.Key == System.Windows.Input.Key.Up)
+            {
+                MoveExceptionSelection(-1);
+                e.Handled = true;
+                return;
+            }
+            if (e.Key == System.Windows.Input.Key.Escape)
+            {
+                CloseExceptionPopup();
+                e.Handled = true;
+                return;
+            }
+            if (e.Key == System.Windows.Input.Key.Enter &&
+                ExceptionSuggestions.SelectedItem is ExceptionSuggestion { IsSection: false } picked)
+            {
+                ApplyExceptionSuggestion(picked);
+                e.Handled = true;
+                return;
+            }
+        }
         if (e.Key != System.Windows.Input.Key.Enter) return;
         AddExceptionProcess(sender, e);
         e.Handled = true;
     }
 
+    private void MoveExceptionSelection(int delta)
+    {
+        int count = ExceptionSuggestions.Items.Count;
+        if (count == 0) return;
+        int index = ExceptionSuggestions.SelectedIndex;
+        for (int step = 0; step < count; step++)
+        {
+            index += delta;
+            if (index < 0 || index >= count) return;
+            if (ExceptionSuggestions.Items[index] is ExceptionSuggestion { IsSection: false } item)
+            {
+                ExceptionSuggestions.SelectedItem = item;
+                ExceptionSuggestions.ScrollIntoView(item);
+                return;
+            }
+        }
+    }
+
+    private void BrowseExceptionProcess(object sender, RoutedEventArgs e)
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = LocalizationService.Text("AddProcess"),
+            Filter = "*.exe|*.exe|*.*|*.*",
+            CheckFileExists = true
+        };
+        if (dialog.ShowDialog(this) == true)
+        {
+            _skipExceptionSearch = dialog.FileName;
+            ExceptionProcessBox.Text = dialog.FileName;
+            ExceptionProcessBox.CaretIndex = ExceptionProcessBox.Text.Length;
+            CloseExceptionPopup();
+            UpdateExceptionAddState();
+            ExceptionProcessBox.Focus();
+        }
+    }
+
     private void AddExceptionProcess(object sender, RoutedEventArgs e)
     {
-        string name = ProcessExclusions.Normalize(ExceptionProcessBox.Text);
-        if (name.Length > 0 && !_settings.ExcludedProcesses.Contains(name, StringComparer.OrdinalIgnoreCase))
+        if (ExceptionPopup.IsOpen &&
+            ExceptionSuggestions.SelectedItem is ExceptionSuggestion { IsSection: false } picked)
         {
-            _settings.ExcludedProcesses.Add(name);
+            ApplyExceptionSuggestion(picked);
+            return;
+        }
+        ApplyExceptionValue(ExceptionProcessBox.Text);
+    }
+
+    private void ApplyExceptionValue(string raw)
+    {
+        string value = ProcessExclusions.Normalize(raw);
+        if (value.Length > 0 &&
+            !_settings.ExcludedProcesses.Contains(value, StringComparer.OrdinalIgnoreCase))
+        {
+            _settings.ExcludedProcesses.Add(value);
             ExceptionList.Items.Refresh();
             ApplySettings();
         }
+        _skipExceptionSearch = string.Empty;
         ExceptionProcessBox.Text = string.Empty;
+        CloseExceptionPopup();
+        UpdateExceptionAddState();
     }
 
     private void RemoveExceptionProcess(object sender, RoutedEventArgs e)
@@ -828,33 +1105,6 @@ public partial class MainWindow : Window
         if (removed == 0) return;
         ExceptionList.Items.Refresh();
         ApplySettings();
-    }
-
-    private void RunningProcessesOpened(object sender, EventArgs e)
-    {
-        object? current = RunningProcessCombo.SelectedItem;
-        var names = new List<string>();
-        foreach (Process process in Process.GetProcesses())
-        {
-            try { names.Add(process.ProcessName.ToLowerInvariant()); }
-            catch (InvalidOperationException) { }
-            catch (System.ComponentModel.Win32Exception) { }
-            finally { process.Dispose(); }
-        }
-        RunningProcessCombo.ItemsSource = names
-            .Where(name => name.Length > 0)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .OrderBy(name => name, StringComparer.OrdinalIgnoreCase)
-            .ToList();
-        RunningProcessCombo.SelectedItem = current;
-    }
-
-    private void RunningProcessSelected(object sender, SelectionChangedEventArgs e)
-    {
-        if (RunningProcessCombo.SelectedItem is not string name) return;
-        ExceptionProcessBox.Text = name;
-        AddExceptionProcess(sender, e);
-        RunningProcessCombo.SelectedIndex = -1;
     }
 
     private void ExitApplication()
@@ -939,3 +1189,14 @@ public partial class MainWindow : Window
         }
     }
 }
+
+internal sealed record ExceptionSuggestion(string Name, string Path, string Value, bool IsSection = false)
+{
+    public bool IsSelectable => !IsSection;
+
+    public static ExceptionSuggestion Section(string title) => new(title, string.Empty, string.Empty, true);
+
+    public static ExceptionSuggestion Entry(string name, string path, string value) => new(name, path, value);
+}
+
+internal readonly record struct SuggestionScan(List<ExceptionSuggestion> Running, List<ExceptionSuggestion> Disk);

@@ -15,7 +15,7 @@ internal sealed class KeyboardService : IDisposable
     private readonly object _soundLock = new();
     private KeyboardSettings _settings;
     private BorderSettings? _owner;
-    private HashSet<string> _excluded = new(StringComparer.OrdinalIgnoreCase);
+    private ExclusionFilter _excluded = ExclusionFilter.Empty;
     private nint _hook;
     private int _soundQueued;
     private int _systemSpeed;
@@ -159,7 +159,7 @@ internal sealed class KeyboardService : IDisposable
     {
         if (!_enabled || !Volatile.Read(ref _settings).SoundEnabled || Interlocked.Exchange(ref _soundQueued, 1) != 0) return;
         nint foreground = NativeMethods.GetForegroundWindow();
-        if (ProcessExclusions.IsWindowExcluded(foreground, _excluded))
+        if (_excluded.IsWindowExcluded(foreground))
         {
             Interlocked.Exchange(ref _soundQueued, 0);
             return;

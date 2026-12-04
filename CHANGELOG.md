@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.1
+
+- The exception input now shows a live two-column drop-down with running programs and executables found on disk.
+- Added a Browse button for picking an executable from disk.
+- The Add button is disabled while the field is empty and shows a green check mark when the value resolves.
+- Exclusions now accept full file paths and folders, so every program inside a folder can be excluded at once.
+
 ## 1.5.0
 
 - Added an Exceptions tab where process names can be added and removed.

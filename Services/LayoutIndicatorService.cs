@@ -19,7 +19,7 @@ internal sealed class LayoutIndicatorService : IDisposable
     private readonly NativeMethods.WinEventProc _eventCallback;
     private readonly nint[] _hooks = new nint[4];
     private LayoutIndicatorSettings _settings;
-    private HashSet<string> _excluded = new(StringComparer.OrdinalIgnoreCase);
+    private ExclusionFilter _excluded = ExclusionFilter.Empty;
     private int _refreshing;
     private int _refreshPending;
     private int _renderQueued;
@@ -115,7 +115,7 @@ internal sealed class LayoutIndicatorService : IDisposable
 
             nint foreground = NativeMethods.GetForegroundWindow();
             uint threadId = NativeMethods.GetWindowThreadProcessId(foreground, out uint processId);
-            if (ProcessExclusions.IsExcluded(processId, _excluded))
+            if (_excluded.IsExcluded(processId))
             {
                 QueueHide();
                 return;

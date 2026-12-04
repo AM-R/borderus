@@ -1,57 +1,128 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO;
-using System.Runtime.InteropServices;
 using Borderus.Native;
 
 namespace Borderus.Services;
 
+internal enum ExclusionKind { Process, File, Folder }
+
+internal readonly record struct ProcessInfo(string Name, string Path);
+
+internal sealed class ExclusionFilter
+{
+    private readonly HashSet<string> _names = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<string> _folders = new();
+    private readonly HashSet<string> _files = new(StringComparer.OrdinalIgnoreCase);
+
+    public static ExclusionFilter Empty { get; } = new();
+
+    public bool IsEmpty => _names.Count == 0 && _folders.Count == 0 && _files.Count == 0;
+
+    public void AddName(string name) { if (name.Length > 0) _names.Add(name); }
+    public void AddFolder(string folder) { if (folder.Length > 0) _folders.Add(folder); }
+    public void AddFile(string file) { if (file.Length > 0) _files.Add(file); }
+
+    public bool IsWindowExcluded(nint window)
+    {
+        if (IsEmpty || window == 0) return false;
+        NativeMethods.GetWindowThreadProcessId(window, out uint processId);
+        return IsExcluded(processId);
+    }
+
+    public bool IsExcluded(uint processId)
+    {
+        if (IsEmpty || processId == 0) return false;
+        ProcessInfo info = ProcessExclusions.Resolve(processId);
+        if (info.Name.Length > 0 && _names.Contains(info.Name)) return true;
+        if (info.Path.Length == 0) return false;
+        if (_files.Contains(info.Path)) return true;
+        foreach (string folder in _folders)
+            if (info.Path.StartsWith(folder, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+}
+
 internal static class ProcessExclusions
 {
-    private static readonly ConcurrentDictionary<uint, string> Names = new();
+    private static readonly ConcurrentDictionary<uint, ProcessInfo> Cache = new();
 
-    public static HashSet<string> Build(IEnumerable<string>? processes, bool enabled)
+    public static ExclusionFilter Build(IEnumerable<string>? entries, bool enabled)
     {
-        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        if (!enabled || processes is null) return set;
-        foreach (string process in processes)
+        var filter = new ExclusionFilter();
+        if (!enabled || entries is null) return filter;
+        foreach (string entry in entries)
         {
-            string normalized = Normalize(process);
-            if (normalized.Length > 0) set.Add(normalized);
+            string value = Normalize(entry);
+            if (value.Length == 0) continue;
+            switch (Classify(value))
+            {
+                case ExclusionKind.Folder: filter.AddFolder(value); break;
+                case ExclusionKind.File: filter.AddFile(value); break;
+                default: filter.AddName(value); break;
+            }
         }
-        return set;
+        return filter;
     }
 
-    public static string Normalize(string? process)
+    public static ExclusionKind Classify(string value)
     {
-        if (string.IsNullOrWhiteSpace(process)) return string.Empty;
-        string value = process.Trim().Trim('"');
-        try { value = Path.GetFileName(value); }
+        if (value.IndexOfAny(['\\', '/', ':']) < 0) return ExclusionKind.Process;
+        return value.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
+            ? ExclusionKind.File : ExclusionKind.Folder;
+    }
+
+    public static string Normalize(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
+        string value = Environment.ExpandEnvironmentVariables(raw.Trim().Trim('"'));
+        ExclusionKind kind = Classify(value);
+        if (kind == ExclusionKind.Process)
+        {
+            if (value.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) value = value[..^4];
+            return value.Trim().ToLowerInvariant();
+        }
+        try { value = Path.GetFullPath(value); }
         catch (ArgumentException) { }
-        if (value.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
-            value = value[..^4];
-        return value.Trim().ToLowerInvariant();
+        if (kind == ExclusionKind.Folder && !value.EndsWith('\\')) value += '\\';
+        return value.ToLowerInvariant();
     }
 
-    public static bool IsWindowExcluded(nint window, HashSet<string> excluded)
+    public static bool Resolves(string? raw)
     {
-        if (excluded.Count == 0 || window == 0) return false;
-        NativeMethods.GetWindowThreadProcessId(window, out uint processId);
-        return IsExcluded(processId, excluded);
+        string value = Normalize(raw);
+        if (value.Length == 0) return false;
+        return Classify(value) switch
+        {
+            ExclusionKind.File => File.Exists(value),
+            ExclusionKind.Folder => Directory.Exists(value),
+            _ => ProcessNameExists(value)
+        };
     }
 
-    public static bool IsExcluded(uint processId, HashSet<string> excluded)
+    private static bool ProcessNameExists(string name)
     {
-        if (excluded.Count == 0 || processId == 0) return false;
-        string name = Names.GetOrAdd(processId, ResolveName);
-        return name.Length > 0 && excluded.Contains(name);
+        try { return Process.GetProcessesByName(name).Length > 0; }
+        catch (InvalidOperationException) { return false; }
+        catch (System.ComponentModel.Win32Exception) { return false; }
     }
 
-    private static string ResolveName(uint processId)
+    public static ProcessInfo Resolve(uint processId) => Cache.GetOrAdd(processId, Load);
+
+    private static ProcessInfo Load(uint processId)
     {
-        try { return Process.GetProcessById((int)processId).ProcessName.ToLowerInvariant(); }
-        catch (ArgumentException) { return string.Empty; }
-        catch (InvalidOperationException) { return string.Empty; }
-        catch (System.ComponentModel.Win32Exception) { return string.Empty; }
+        try
+        {
+            using Process process = Process.GetProcessById((int)processId);
+            string name = process.ProcessName.ToLowerInvariant();
+            string path = string.Empty;
+            try { path = process.MainModule?.FileName ?? string.Empty; }
+            catch (System.ComponentModel.Win32Exception) { }
+            catch (InvalidOperationException) { }
+            return new ProcessInfo(name, path.ToLowerInvariant());
+        }
+        catch (ArgumentException) { return new ProcessInfo(string.Empty, string.Empty); }
+        catch (InvalidOperationException) { return new ProcessInfo(string.Empty, string.Empty); }
+        catch (System.ComponentModel.Win32Exception) { return new ProcessInfo(string.Empty, string.Empty); }
     }
 }

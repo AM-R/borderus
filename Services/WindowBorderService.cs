@@ -21,7 +21,8 @@ internal sealed class WindowBorderService : IDisposable
     private readonly uint _ownProcessId = (uint)Environment.ProcessId;
     private readonly nint[] _eventHooks = new nint[4];
     private BorderSettings _settings;
-    private HashSet<string> _excluded = new(StringComparer.OrdinalIgnoreCase);
+    private ExclusionFilter _excluded = ExclusionFilter.Empty;
+    private string _exclusionKey = string.Empty;
     private nint _foregroundWindow;
     private nint _movingWindow;
     private double _activeDashOffset;
@@ -35,6 +36,7 @@ internal sealed class WindowBorderService : IDisposable
         _pool = new OverlayPool();
         _settings = settings.Copy();
         _excluded = ProcessExclusions.Build(settings.ExcludedProcesses, settings.ExceptionsEnabled);
+        _exclusionKey = ExclusionsKey(settings);
         _foregroundWindow = NativeMethods.GetForegroundWindow();
         _eventCallback = OnWinEvent;
         uint flags = NativeMethods.WineventOutOfContext;
@@ -63,9 +65,10 @@ internal sealed class WindowBorderService : IDisposable
     {
         bool wasEnabled = BordersAreEnabled;
         bool fullscreenVisibilityChanged = _settings.ShowInFullscreen != settings.ShowInFullscreen;
-        HashSet<string> excluded = ProcessExclusions.Build(settings.ExcludedProcesses, settings.ExceptionsEnabled);
-        bool exclusionsChanged = !_excluded.SetEquals(excluded);
-        _excluded = excluded;
+        string exclusionKey = ExclusionsKey(settings);
+        bool exclusionsChanged = !string.Equals(_exclusionKey, exclusionKey, StringComparison.Ordinal);
+        _exclusionKey = exclusionKey;
+        _excluded = ProcessExclusions.Build(settings.ExcludedProcesses, settings.ExceptionsEnabled);
         _settings = settings.Copy();
         if (!BordersAreEnabled)
         {
@@ -259,7 +262,7 @@ internal sealed class WindowBorderService : IDisposable
         if (!_settings.ShowInFullscreen && NativeMethods.IsFullscreenWindow(hWnd)) return false;
         NativeMethods.GetWindowThreadProcessId(hWnd, out uint processId);
         if (processId == 0) return false;
-        if (ProcessExclusions.IsExcluded(processId, _excluded)) return false;
+        if (_excluded.IsExcluded(processId)) return false;
         long extendedStyle = NativeMethods.GetWindowLongPtr(hWnd, NativeMethods.GwlExStyle).ToInt64();
         if ((extendedStyle & NativeMethods.WsExToolWindow) != 0) return false;
         return NativeMethods.GetWindowTextLength(hWnd) > 0;
@@ -307,6 +310,11 @@ internal sealed class WindowBorderService : IDisposable
     }
 
     private BorderProfile GetProfile(nint hWnd) => hWnd == _foregroundWindow ? _settings.Active : _settings.Inactive;
+    private static string ExclusionsKey(BorderSettings settings) =>
+        (settings.ExceptionsEnabled ? "1" : "0") + string.Join("|",
+            settings.ExcludedProcesses.Select(ProcessExclusions.Normalize)
+                .Where(value => value.Length > 0)
+                .OrderBy(value => value, StringComparer.Ordinal));
     private double GetPadding(nint hWnd)
     {
         uint dpi = NativeMethods.GetDpiForWindow(hWnd);
