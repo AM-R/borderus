@@ -661,6 +661,7 @@ public partial class MainWindow : Window
         SetFeatureTabState(LayoutTab, LayoutTabHeader, layoutEnabled);
         SetFeatureTabState(KeysTab, KeysTabHeader, repeatEnabled);
         SetFeatureTabState(SoundsTab, SoundsTabHeader, soundEnabled);
+        SetOptionsState(ExceptionsCard, ExceptionsEnabledCheckBox.IsChecked == true);
         SetFeatureTextState(LayoutHeading, layoutEnabled);
         SetFeatureTextState(KeyboardHeading, repeatEnabled);
         SetFeatureTextState(SoundHeading, soundEnabled);

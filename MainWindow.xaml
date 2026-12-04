@@ -328,11 +328,12 @@
               </Grid>
               <Popup x:Name="ExceptionPopup" PlacementTarget="{Binding ElementName=ExceptionProcessBox}" Placement="Bottom" StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade" MinWidth="640" Width="{Binding ActualWidth, ElementName=ExceptionProcessBox}">
                 <Border Background="{DynamicResource CardBrush}" BorderBrush="{DynamicResource ControlBorderBrush}" BorderThickness="1" MaxHeight="300" Margin="0,2,0,0">
-                  <ListBox x:Name="ExceptionSuggestions" BorderThickness="0" Background="Transparent" HorizontalContentAlignment="Stretch" ScrollViewer.VerticalScrollBarVisibility="Auto" SelectionChanged="ExceptionSuggestionSelected">
+                  <ListBox x:Name="ExceptionSuggestions" BorderThickness="0" Background="Transparent" Foreground="{DynamicResource TextBrush}" HorizontalContentAlignment="Stretch" ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectionChanged="ExceptionSuggestionSelected">
                     <ListBox.ItemContainerStyle>
                       <Style TargetType="ListBoxItem">
                         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
                         <Setter Property="Padding" Value="0" />
+                        <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
                         <Setter Property="IsEnabled" Value="{Binding IsSelectable}" />
                         <Style.Triggers>
                           <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="1" /></Trigger>
@@ -346,7 +347,7 @@
                             <ColumnDefinition Width="170" />
                             <ColumnDefinition Width="*" />
                           </Grid.ColumnDefinitions>
-                          <TextBlock x:Name="NameText" Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center" Margin="8,4,8,4" />
+                          <TextBlock x:Name="NameText" Text="{Binding Name}" Foreground="{DynamicResource TextBrush}" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center" Margin="8,4,8,4" />
                           <TextBlock x:Name="PathText" Grid.Column="1" Text="{Binding Path}" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,4,8,4" />
                           <Border x:Name="SectionRow" Grid.ColumnSpan="2" Background="{DynamicResource ControlBrush}" Visibility="Collapsed">
                             <TextBlock Text="{Binding Name}" FontWeight="Bold" Foreground="{DynamicResource SecondaryTextBrush}" Margin="8,4" VerticalAlignment="Center" />
@@ -364,7 +365,7 @@
                   </ListBox>
                 </Border>
               </Popup>
-              <DataGrid x:Name="ExceptionGrid" MinHeight="120" MaxHeight="240" Margin="0,2,0,0">
+              <DataGrid x:Name="ExceptionGrid" Height="220" Margin="0,2,0,0">
                 <DataGrid.Columns>
                   <DataGridTemplateColumn Width="42" CanUserSort="False">
                     <DataGridTemplateColumn.Header>

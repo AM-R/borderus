@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.3
+
+- Turning exceptions off now disables and dims the whole exceptions card.
+- Suggestion drop-down text follows the theme and wraps instead of clipping or scrolling sideways.
+- The rules table has a fixed height and scrolls internally, so adding rules no longer grows the window.
+
 ## 1.5.2
 
 - Exceptions are now stored as rules with a pattern, a group and the date they were added.
