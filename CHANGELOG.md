@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.5.2
+
+- Exceptions are now stored as rules with a pattern, a group and the date they were added.
+- Patterns support process names, file names, masks, folders, full paths and window titles.
+- The rule table has checkboxes, a select-all box and sorting by any column.
+- Groups can be edited directly in the table and picked from the list of existing groups.
+- The suggestion drop-down no longer truncates full paths.
+
 ## 1.5.1
 
 - The exception input now shows a live two-column drop-down with running programs and executables found on disk.

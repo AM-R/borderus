@@ -35,7 +35,7 @@ internal sealed class WindowBorderService : IDisposable
         _dispatcher = dispatcher;
         _pool = new OverlayPool();
         _settings = settings.Copy();
-        _excluded = ProcessExclusions.Build(settings.ExcludedProcesses, settings.ExceptionsEnabled);
+        _excluded = ProcessExclusions.Build(settings.ExclusionRules, settings.ExceptionsEnabled);
         _exclusionKey = ExclusionsKey(settings);
         _foregroundWindow = NativeMethods.GetForegroundWindow();
         _eventCallback = OnWinEvent;
@@ -68,7 +68,7 @@ internal sealed class WindowBorderService : IDisposable
         string exclusionKey = ExclusionsKey(settings);
         bool exclusionsChanged = !string.Equals(_exclusionKey, exclusionKey, StringComparison.Ordinal);
         _exclusionKey = exclusionKey;
-        _excluded = ProcessExclusions.Build(settings.ExcludedProcesses, settings.ExceptionsEnabled);
+        _excluded = ProcessExclusions.Build(settings.ExclusionRules, settings.ExceptionsEnabled);
         _settings = settings.Copy();
         if (!BordersAreEnabled)
         {
@@ -262,7 +262,7 @@ internal sealed class WindowBorderService : IDisposable
         if (!_settings.ShowInFullscreen && NativeMethods.IsFullscreenWindow(hWnd)) return false;
         NativeMethods.GetWindowThreadProcessId(hWnd, out uint processId);
         if (processId == 0) return false;
-        if (_excluded.IsExcluded(processId)) return false;
+        if (_excluded.IsWindowExcluded(hWnd)) return false;
         long extendedStyle = NativeMethods.GetWindowLongPtr(hWnd, NativeMethods.GwlExStyle).ToInt64();
         if ((extendedStyle & NativeMethods.WsExToolWindow) != 0) return false;
         return NativeMethods.GetWindowTextLength(hWnd) > 0;
@@ -312,9 +312,9 @@ internal sealed class WindowBorderService : IDisposable
     private BorderProfile GetProfile(nint hWnd) => hWnd == _foregroundWindow ? _settings.Active : _settings.Inactive;
     private static string ExclusionsKey(BorderSettings settings) =>
         (settings.ExceptionsEnabled ? "1" : "0") + string.Join("|",
-            settings.ExcludedProcesses.Select(ProcessExclusions.Normalize)
+            settings.ExclusionRules.Select(rule => rule.Pattern.Trim())
                 .Where(value => value.Length > 0)
-                .OrderBy(value => value, StringComparer.Ordinal));
+                .OrderBy(value => value, StringComparer.OrdinalIgnoreCase));
     private double GetPadding(nint hWnd)
     {
         uint dpi = NativeMethods.GetDpiForWindow(hWnd);

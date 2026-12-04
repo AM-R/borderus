@@ -49,6 +49,7 @@ public partial class MainWindow : Window
     private CancellationTokenSource? _exceptionScan;
     private bool _exceptionUpdating;
     private string? _skipExceptionSearch;
+    private ExclusionRule? _groupRule;
     private static readonly SolidColorBrush ResolvedBrush = CreateResolvedBrush();
     private System.Windows.Point _previewDragStart;
     private double _previewOffsetX;
@@ -276,7 +277,8 @@ public partial class MainWindow : Window
         SelectByTag(RussianSoundCombo, _settings.Keyboard.RussianSound.ToString());
         SelectByTag(EnglishSoundCombo, _settings.Keyboard.EnglishSound.ToString());
         ExceptionsEnabledCheckBox.IsChecked = _settings.ExceptionsEnabled;
-        ExceptionList.ItemsSource = _settings.ExcludedProcesses;
+        ExceptionGrid.ItemsSource = _settings.ExclusionRules;
+        UpdateSelectAllState();
         UpdateExceptionAddState();
         ProfileCombo.SelectedIndex = 0;
         LoadProfileControls();
@@ -944,6 +946,12 @@ public partial class MainWindow : Window
         }
         else if (Directory.Exists(candidate))
         {
+            string trimmed = candidate.TrimEnd('\\', '/');
+            string folderName = Path.GetFileName(trimmed);
+            disk.Add(ExceptionSuggestion.Entry(
+                folderName.Length > 0 ? folderName + "\\" : candidate,
+                candidate,
+                candidate));
             ScanFolder(candidate, 0, disk, token);
         }
 
@@ -1083,13 +1091,20 @@ public partial class MainWindow : Window
 
     private void ApplyExceptionValue(string raw)
     {
-        string value = ProcessExclusions.Normalize(raw);
-        if (value.Length > 0 &&
-            !_settings.ExcludedProcesses.Contains(value, StringComparer.OrdinalIgnoreCase))
+        string pattern = ProcessExclusions.NormalizePattern(raw);
+        if (pattern.Length > 0 &&
+            !_settings.ExclusionRules.Any(rule =>
+                string.Equals(rule.Pattern, pattern, StringComparison.OrdinalIgnoreCase)))
         {
-            _settings.ExcludedProcesses.Add(value);
-            ExceptionList.Items.Refresh();
+            _settings.ExclusionRules.Add(new ExclusionRule
+            {
+                Pattern = pattern,
+                Group = string.Empty,
+                Added = DateTime.Now
+            });
+            ExceptionGrid.Items.Refresh();
             ApplySettings();
+            UpdateSelectAllState();
         }
         _skipExceptionSearch = string.Empty;
         ExceptionProcessBox.Text = string.Empty;
@@ -1099,12 +1114,62 @@ public partial class MainWindow : Window
 
     private void RemoveExceptionProcess(object sender, RoutedEventArgs e)
     {
-        if (ExceptionList.SelectedItem is not string name) return;
-        int removed = _settings.ExcludedProcesses.RemoveAll(p =>
-            string.Equals(p, name, StringComparison.OrdinalIgnoreCase));
-        if (removed == 0) return;
-        ExceptionList.Items.Refresh();
+        List<ExclusionRule> targets = _settings.ExclusionRules.Where(rule => rule.Selected).ToList();
+        if (targets.Count == 0 && ExceptionGrid.SelectedItem is ExclusionRule current)
+            targets.Add(current);
+        if (targets.Count == 0) return;
+        foreach (ExclusionRule rule in targets) _settings.ExclusionRules.Remove(rule);
+        ExceptionGrid.Items.Refresh();
+        UpdateSelectAllState();
         ApplySettings();
+    }
+
+    private void ToggleAllExceptions(object sender, RoutedEventArgs e)
+    {
+        if (_exceptionUpdating) return;
+        bool select = ExceptionSelectAllCheckBox.IsChecked == true;
+        foreach (ExclusionRule rule in _settings.ExclusionRules) rule.Selected = select;
+    }
+
+    private void ExceptionGroupChanged(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        ApplySettings();
+    }
+
+    private void ShowGroupMenu(object sender, RoutedEventArgs e)
+    {
+        if (sender is not System.Windows.Controls.Button { Tag: ExclusionRule rule } button) return;
+        _groupRule = rule;
+        List<string> groups = _settings.ExclusionRules
+            .Select(item => item.Group.Trim())
+            .Where(group => group.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(group => group, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (groups.Count == 0) return;
+        GroupList.ItemsSource = groups;
+        GroupList.SelectedItem = null;
+        GroupPopup.PlacementTarget = button;
+        GroupPopup.IsOpen = true;
+    }
+
+    private void GroupSelected(object sender, SelectionChangedEventArgs e)
+    {
+        if (_groupRule is null || GroupList.SelectedItem is not string group) return;
+        _groupRule.Group = group;
+        GroupPopup.IsOpen = false;
+        ExceptionGrid.Items.Refresh();
+        ApplySettings();
+    }
+
+    private void UpdateSelectAllState()
+    {
+        if (ExceptionSelectAllCheckBox is null) return;
+        _exceptionUpdating = true;
+        ExceptionSelectAllCheckBox.IsChecked = _settings.ExclusionRules.Count > 0 &&
+            _settings.ExclusionRules.All(rule => rule.Selected);
+        _exceptionUpdating = false;
     }
 
     private void ExitApplication()

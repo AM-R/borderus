@@ -5,6 +5,64 @@
         Title="Borderus" Icon="assets/Borderus.ico" Width="900" SizeToContent="Height"
         ResizeMode="NoResize" Background="{DynamicResource PageBrush}"
         WindowStartupLocation="CenterScreen" FontFamily="Segoe UI" Foreground="{DynamicResource TextBrush}" UseLayoutRounding="True">
+  <Window.Resources>
+    <Style TargetType="DataGrid">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="{DynamicResource ControlBorderBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+      <Setter Property="RowBackground" Value="Transparent" />
+      <Setter Property="AlternatingRowBackground" Value="Transparent" />
+      <Setter Property="HorizontalGridLinesBrush" Value="{DynamicResource ControlBorderBrush}" />
+      <Setter Property="VerticalGridLinesBrush" Value="Transparent" />
+      <Setter Property="GridLinesVisibility" Value="Horizontal" />
+      <Setter Property="HeadersVisibility" Value="Column" />
+      <Setter Property="MinRowHeight" Value="30" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="AutoGenerateColumns" Value="False" />
+      <Setter Property="CanUserAddRows" Value="False" />
+      <Setter Property="CanUserDeleteRows" Value="False" />
+      <Setter Property="CanUserResizeRows" Value="False" />
+      <Setter Property="SelectionMode" Value="Single" />
+      <Setter Property="SelectionUnit" Value="FullRow" />
+    </Style>
+    <Style TargetType="DataGridColumnHeader">
+      <Setter Property="Background" Value="{DynamicResource ControlBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource ControlBorderBrush}" />
+      <Setter Property="BorderThickness" Value="0,0,0,1" />
+      <Setter Property="Padding" Value="8,6" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style TargetType="DataGridRow">
+      <Setter Property="Background" Value="Transparent" />
+      <Style.Triggers>
+        <Trigger Property="IsMouseOver" Value="True">
+          <Setter Property="Background" Value="{DynamicResource ControlHoverBrush}" />
+        </Trigger>
+      </Style.Triggers>
+    </Style>
+    <Style TargetType="DataGridCell">
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+      <Setter Property="Padding" Value="8,0" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="DataGridCell">
+            <Border Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+              <ContentPresenter VerticalAlignment="Center" />
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+      <Style.Triggers>
+        <Trigger Property="IsSelected" Value="True">
+          <Setter Property="Background" Value="{DynamicResource ControlHoverBrush}" />
+          <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+        </Trigger>
+      </Style.Triggers>
+    </Style>
+  </Window.Resources>
   <Grid>
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto" />
@@ -256,17 +314,19 @@
             <StackPanel>
               <TextBlock x:Name="ExceptionsHeading" Text="{DynamicResource ExceptionsTitle}" FontSize="20" Margin="0,0,0,8" />
               <TextBlock Text="{DynamicResource ExceptionsDescription}" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,0,0,14" />
-              <Grid Margin="0,0,0,12"><Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+              <Grid Margin="0,0,0,12"><Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                 <TextBox x:Name="ExceptionProcessBox" TextChanged="ExceptionProcessTextChanged" KeyDown="ExceptionProcessKeyDown" VerticalContentAlignment="Center" />
-                <Button x:Name="BrowseExceptionButton" Grid.Column="1" Content="{DynamicResource Browse}" Click="BrowseExceptionProcess" Padding="12,3" Margin="8,0,0,0" />
-                <Button x:Name="AddExceptionButton" Grid.Column="2" Click="AddExceptionProcess" Padding="14,3" Margin="8,0,0,0" IsEnabled="False">
-                  <StackPanel Orientation="Horizontal">
-                    <TextBlock x:Name="AddExceptionIcon" Text="?" Margin="0,0,6,0" VerticalAlignment="Center" />
-                    <TextBlock x:Name="AddExceptionLabel" Text="{DynamicResource AddProcess}" VerticalAlignment="Center" />
-                  </StackPanel>
-                </Button>
+                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                  <Button x:Name="BrowseExceptionButton" Content="{DynamicResource Browse}" Click="BrowseExceptionProcess" Padding="12,3" Margin="8,0,0,0" />
+                  <Button x:Name="AddExceptionButton" Click="AddExceptionProcess" Padding="14,3" Margin="8,0,0,0" IsEnabled="False">
+                    <StackPanel Orientation="Horizontal">
+                      <TextBlock x:Name="AddExceptionIcon" Text="?" Margin="0,0,6,0" VerticalAlignment="Center" />
+                      <TextBlock x:Name="AddExceptionLabel" Text="{DynamicResource AddProcess}" VerticalAlignment="Center" />
+                    </StackPanel>
+                  </Button>
+                </StackPanel>
               </Grid>
-              <Popup x:Name="ExceptionPopup" PlacementTarget="{Binding ElementName=ExceptionProcessBox}" Placement="Bottom" StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade" Width="{Binding ActualWidth, ElementName=ExceptionProcessBox}">
+              <Popup x:Name="ExceptionPopup" PlacementTarget="{Binding ElementName=ExceptionProcessBox}" Placement="Bottom" StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade" MinWidth="640" Width="{Binding ActualWidth, ElementName=ExceptionProcessBox}">
                 <Border Background="{DynamicResource CardBrush}" BorderBrush="{DynamicResource ControlBorderBrush}" BorderThickness="1" MaxHeight="300" Margin="0,2,0,0">
                   <ListBox x:Name="ExceptionSuggestions" BorderThickness="0" Background="Transparent" HorizontalContentAlignment="Stretch" ScrollViewer.VerticalScrollBarVisibility="Auto" SelectionChanged="ExceptionSuggestionSelected">
                     <ListBox.ItemContainerStyle>
@@ -281,15 +341,15 @@
                     </ListBox.ItemContainerStyle>
                     <ListBox.ItemTemplate>
                       <DataTemplate>
-                        <Grid Height="28">
+                        <Grid MinHeight="28">
                           <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="190" />
+                            <ColumnDefinition Width="170" />
                             <ColumnDefinition Width="*" />
                           </Grid.ColumnDefinitions>
-                          <TextBlock x:Name="NameText" Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="8,0,8,0" />
-                          <TextBlock x:Name="PathText" Text="{Binding Path}" Foreground="{DynamicResource SecondaryTextBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,8,0" />
+                          <TextBlock x:Name="NameText" Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center" Margin="8,4,8,4" />
+                          <TextBlock x:Name="PathText" Grid.Column="1" Text="{Binding Path}" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,4,8,4" />
                           <Border x:Name="SectionRow" Grid.ColumnSpan="2" Background="{DynamicResource ControlBrush}" Visibility="Collapsed">
-                            <TextBlock Text="{Binding Name}" FontWeight="Bold" Foreground="{DynamicResource SecondaryTextBrush}" Margin="8,0" VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding Name}" FontWeight="Bold" Foreground="{DynamicResource SecondaryTextBrush}" Margin="8,4" VerticalAlignment="Center" />
                           </Border>
                         </Grid>
                         <DataTemplate.Triggers>
@@ -304,7 +364,44 @@
                   </ListBox>
                 </Border>
               </Popup>
-              <ListBox x:Name="ExceptionList" Height="140" />
+              <DataGrid x:Name="ExceptionGrid" MinHeight="120" MaxHeight="240" Margin="0,2,0,0">
+                <DataGrid.Columns>
+                  <DataGridTemplateColumn Width="42" CanUserSort="False">
+                    <DataGridTemplateColumn.Header>
+                      <CheckBox x:Name="ExceptionSelectAllCheckBox" Click="ToggleAllExceptions" ToolTip="{DynamicResource SelectAll}" />
+                    </DataGridTemplateColumn.Header>
+                    <DataGridTemplateColumn.CellTemplate>
+                      <DataTemplate>
+                        <CheckBox IsChecked="{Binding Selected, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                      </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                  </DataGridTemplateColumn>
+                  <DataGridTemplateColumn Header="{DynamicResource PatternColumn}" Width="*" SortMemberPath="Pattern">
+                    <DataGridTemplateColumn.CellTemplate>
+                      <DataTemplate>
+                        <TextBlock Text="{Binding Pattern}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,4" />
+                      </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                  </DataGridTemplateColumn>
+                  <DataGridTemplateColumn Header="{DynamicResource GroupColumn}" Width="150" SortMemberPath="Group">
+                    <DataGridTemplateColumn.CellTemplate>
+                      <DataTemplate>
+                        <Grid>
+                          <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="20" /></Grid.ColumnDefinitions>
+                          <TextBox Text="{Binding Group, Mode=TwoWay, UpdateSourceTrigger=LostFocus}" BorderThickness="0" Background="Transparent" Foreground="{DynamicResource TextBrush}" CaretBrush="{DynamicResource TextBrush}" VerticalContentAlignment="Center" LostKeyboardFocus="ExceptionGroupChanged" />
+                          <Button Grid.Column="1" Content="▾" Padding="0" FontSize="11" Tag="{Binding}" Click="ShowGroupMenu" Background="Transparent" BorderThickness="0" />
+                        </Grid>
+                      </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                  </DataGridTemplateColumn>
+                  <DataGridTextColumn Header="{DynamicResource AddedColumn}" Binding="{Binding AddedText}" IsReadOnly="True" Width="130" SortMemberPath="Added" />
+                </DataGrid.Columns>
+              </DataGrid>
+              <Popup x:Name="GroupPopup" Placement="Bottom" StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade" MinWidth="140">
+                <Border Background="{DynamicResource CardBrush}" BorderBrush="{DynamicResource ControlBorderBrush}" BorderThickness="1" MaxHeight="220">
+                  <ListBox x:Name="GroupList" BorderThickness="0" Background="Transparent" Foreground="{DynamicResource TextBrush}" SelectionChanged="GroupSelected" />
+                </Border>
+              </Popup>
               <Button Content="{DynamicResource RemoveSelected}" Click="RemoveExceptionProcess" HorizontalAlignment="Left" Margin="0,10,0,0" />
             </StackPanel>
           </Border>

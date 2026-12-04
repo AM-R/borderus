@@ -23,6 +23,16 @@ internal static class SettingsStore
             string json = File.ReadAllText(FilePath);
             BorderSettings settings = JsonSerializer.Deserialize<BorderSettings>(json) ?? new();
             settings.Keyboard ??= new KeyboardSettings();
+            settings.ExclusionRules ??= new List<ExclusionRule>();
+            if (settings.ExclusionRules.Count == 0 && settings.ExcludedProcesses is { Count: > 0 })
+            {
+                foreach (string pattern in settings.ExcludedProcesses)
+                {
+                    if (string.IsNullOrWhiteSpace(pattern)) continue;
+                    settings.ExclusionRules.Add(new ExclusionRule { Pattern = pattern });
+                }
+                settings.ExcludedProcesses.Clear();
+            }
             using JsonDocument document = JsonDocument.Parse(json);
             if (!document.RootElement.TryGetProperty(nameof(BorderSettings.BordersEnabled), out _))
                 settings.BordersEnabled = settings.Enabled;

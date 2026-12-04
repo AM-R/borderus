@@ -151,6 +151,7 @@ public sealed class BorderSettings
     public KeyboardSettings Keyboard { get; set; } = new();
     public bool ExceptionsEnabled { get; set; } = true;
     public List<string> ExcludedProcesses { get; set; } = new();
+    public List<ExclusionRule> ExclusionRules { get; set; } = new();
 
     public BorderSettings Copy() => new()
     {
@@ -164,7 +165,8 @@ public sealed class BorderSettings
         LayoutIndicator = LayoutIndicator.Copy(),
         Keyboard = Keyboard.Copy(),
         ExceptionsEnabled = ExceptionsEnabled,
-        ExcludedProcesses = [.. ExcludedProcesses]
+        ExcludedProcesses = [.. ExcludedProcesses],
+        ExclusionRules = [.. ExclusionRules.Select(rule => rule.Copy())]
     };
 
     public static MediaColor ParseColor(string? value, MediaColor fallback)

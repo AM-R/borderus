@@ -31,7 +31,7 @@ internal sealed class KeyboardService : IDisposable
         _owner = settings;
         _settings = settings.Keyboard.Copy();
         _enabled = settings.Enabled;
-        _excluded = ProcessExclusions.Build(settings.ExcludedProcesses, settings.ExceptionsEnabled);
+        _excluded = ProcessExclusions.Build(settings.ExclusionRules, settings.ExceptionsEnabled);
         if (settings.Keyboard.SystemRepeatDirty)
         {
             _systemDelayLevel = Math.Clamp(settings.Keyboard.OriginalKeyboardDelay, 0, 3);
@@ -56,7 +56,7 @@ internal sealed class KeyboardService : IDisposable
     public void Apply(BorderSettings settings)
     {
         _owner = settings;
-        _excluded = ProcessExclusions.Build(settings.ExcludedProcesses, settings.ExceptionsEnabled);
+        _excluded = ProcessExclusions.Build(settings.ExclusionRules, settings.ExceptionsEnabled);
         KeyboardSettings keyboard = settings.Keyboard.Copy();
         Volatile.Write(ref _settings, keyboard);
         _enabled = settings.Enabled;

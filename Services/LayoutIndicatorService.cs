@@ -30,7 +30,7 @@ internal sealed class LayoutIndicatorService : IDisposable
     {
         _dispatcher = dispatcher;
         _settings = EffectiveSettings(settings);
-        _excluded = ProcessExclusions.Build(settings.ExcludedProcesses, settings.ExceptionsEnabled);
+        _excluded = ProcessExclusions.Build(settings.ExclusionRules, settings.ExceptionsEnabled);
         _eventCallback = OnWinEvent;
         uint flags = NativeMethods.WineventOutOfContext | NativeMethods.WineventSkipOwnProcess;
         _hooks[0] = NativeMethods.SetWinEventHook(NativeMethods.EventObjectFocus,
@@ -52,7 +52,7 @@ internal sealed class LayoutIndicatorService : IDisposable
     public void Apply(BorderSettings settings)
     {
         _settings = EffectiveSettings(settings);
-        _excluded = ProcessExclusions.Build(settings.ExcludedProcesses, settings.ExceptionsEnabled);
+        _excluded = ProcessExclusions.Build(settings.ExclusionRules, settings.ExceptionsEnabled);
         if (!_settings.Enabled) _overlay.HideImmediately();
         else ScheduleRefresh();
     }
@@ -115,7 +115,7 @@ internal sealed class LayoutIndicatorService : IDisposable
 
             nint foreground = NativeMethods.GetForegroundWindow();
             uint threadId = NativeMethods.GetWindowThreadProcessId(foreground, out uint processId);
-            if (_excluded.IsExcluded(processId))
+            if (_excluded.IsWindowExcluded(foreground))
             {
                 QueueHide();
                 return;
